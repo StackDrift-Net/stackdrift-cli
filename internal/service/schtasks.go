@@ -108,6 +108,7 @@ func taskInstallSteps(plan Plan) []taskStep {
 	}
 
 	create := append([]string{"/create", "/tn", taskName, "/f", "/tr", taskCommand(plan.Exec, plan.Interval)}, timing...)
+	create = append(create, taskPrincipal(plan.User)...)
 
 	return []taskStep{
 		// /end before /delete, because /delete removes the definition but
@@ -118,6 +119,36 @@ func taskInstallSteps(plan Plan) []taskStep {
 		{Args: create, Required: true},
 		{Args: []string{"/run", "/tn", taskName}},
 	}
+}
+
+// taskPrincipal is what makes the task run on a machine nobody logs in to.
+//
+// With no /ru at all schtasks gives the task an InteractiveToken principal,
+// which runs ONLY while that account is logged on at the console. A server that
+// is never signed into therefore registered the task, reported it enabled, and
+// never once ran it. Nothing in the status output says so, because as far as
+// the scheduler is concerned the task is healthy and simply has not been
+// triggered.
+//
+// /np is S4U, so the task runs whether or not the user is logged on and no
+// password is stored anywhere. That matters more than it sounds: /ru with /rp
+// would work too, but it means holding the user's Windows password at install
+// time, and group policy commonly forbids it outright.
+//
+// What S4U costs is network credentials. The token can reach local disk but not
+// a UNC path or a mapped drive, so a project scanned off a share stops being
+// watched on a machine nobody logs in to. Outbound HTTPS to the API is
+// unaffected, since that needs no credential of the user's at all.
+//
+// An unknown account keeps the old shape rather than half of the new one.
+// schtasks rejects /np without /ru, so emitting it alone would fail the create
+// and leave the machine with no task whatsoever, which is strictly worse than
+// one that runs only when someone is signed in.
+func taskPrincipal(user string) []string {
+	if user == "" {
+		return nil
+	}
+	return []string{"/ru", user, "/np"}
 }
 
 func taskSchedule(interval string) []string {

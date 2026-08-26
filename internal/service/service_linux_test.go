@@ -1,6 +1,7 @@
 package service
 
 import (
+	"os"
 	"strings"
 	"testing"
 
@@ -284,13 +285,57 @@ func TestInstall_UnitIsArmedAfterTheReload(t *testing.T) {
 	}
 }
 
+// Lingering arms the timer at boot on a headless box, which only works while
+// the home is readable then. Where it is not, nothing else in the install ever
+// arms it, so the entry the session manager runs is the second path
+func TestInstall_Always_WritesTheLoginArmingEntry(t *testing.T) {
+	_, home := recordInstallIn(t, config.IntervalDaily)
+
+	if _, err := os.Stat(autostartPath(home)); err != nil {
+		t.Fatalf("expected a login arming entry, got %v", err)
+	}
+}
+
+// Both paths have to survive together, dropping lingering would break exactly
+// the headless case the entry cannot reach
+func TestInstall_Always_KeepsLingeringAlongsideTheEntry(t *testing.T) {
+	calls, home := recordInstallIn(t, config.IntervalDaily)
+
+	if callIndex(calls, "loginctl enable-linger") < 0 {
+		t.Fatalf("a headless box has no session so lingering has to stay, calls were %+v", calls)
+	}
+	if _, err := os.Stat(autostartPath(home)); err != nil {
+		t.Fatalf("expected a login arming entry, got %v", err)
+	}
+}
+
+func TestUninstall_Always_RemovesTheLoginArmingEntry(t *testing.T) {
+	_, home := recordInstallIn(t, config.IntervalDaily)
+
+	if err := Uninstall(); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := os.Stat(autostartPath(home)); !os.IsNotExist(err) {
+		t.Fatalf("expected the entry gone, got %v", err)
+	}
+}
+
 func recordInstall(t *testing.T, interval string) []string {
+	t.Helper()
+
+	calls, _ := recordInstallIn(t, interval)
+	return calls
+}
+
+func recordInstallIn(t *testing.T, interval string) ([]string, string) {
 	t.Helper()
 
 	if !Supported() {
 		t.Skip("systemctl is not on this machine")
 	}
-	t.Setenv("HOME", t.TempDir())
+	home := t.TempDir()
+	t.Setenv("HOME", home)
 	t.Setenv("USER", "ubuntu")
 
 	var calls []string
@@ -304,7 +349,7 @@ func recordInstall(t *testing.T, interval string) []string {
 	if err := Install(Plan{Interval: interval, Exec: "/usr/local/bin/stackdrift"}); err != nil {
 		t.Fatal(err)
 	}
-	return calls
+	return calls, home
 }
 
 func callIndex(calls []string, fragment string) int {

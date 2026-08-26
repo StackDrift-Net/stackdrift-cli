@@ -65,6 +65,14 @@ func Install(plan Plan) error {
 		return err
 	}
 
+	// Best effort, and deliberately not fatal. The install has already written
+	// the units, and lingering arms them wherever the home is readable at boot,
+	// so a machine that cannot take the entry is still watched. See autostart.go
+	// for the machine this exists for
+	if home, err := os.UserHomeDir(); err == nil {
+		_ = writeAutostart(home, plan.Interval)
+	}
+
 	// Before anything needs the user bus, loginctl reaches logind over the
 	// system bus so it works when the user bus is what is missing
 	if user := os.Getenv("USER"); user != "" {
@@ -96,6 +104,12 @@ func Uninstall() error {
 	_ = disableUnit(Name + ".service")
 	_ = os.Remove(filepath.Join(dir, Name+".timer"))
 	_ = os.Remove(filepath.Join(dir, Name+".service"))
+
+	// Leaving it behind would arm a unit on every login that uninstall just
+	// removed, which reads as a service that will not stay gone
+	if home, err := os.UserHomeDir(); err == nil {
+		_ = removeAutostart(home)
+	}
 
 	return run("systemctl", "--user", "daemon-reload")
 }

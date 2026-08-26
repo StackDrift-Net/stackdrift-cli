@@ -20,8 +20,12 @@ var ErrUnsupported = errors.New("a background service is not supported on this p
 // on Linux it changes the unit itself. The sandbox has to be widened by one
 // directory for the update to be able to write anything at all.
 type Plan struct {
-	Interval   string
-	Exec       string
+	Interval string
+	Exec     string
+	// User is the Windows account the scheduled task runs as. Empty everywhere
+	// else, and empty on Windows only when the account could not be read, which
+	// keeps the old principal rather than registering nothing
+	User       string
 	AutoUpdate bool
 }
 

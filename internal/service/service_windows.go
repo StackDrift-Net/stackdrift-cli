@@ -3,6 +3,7 @@ package service
 import (
 	"fmt"
 	"os/exec"
+	osuser "os/user"
 	"strings"
 )
 
@@ -20,6 +21,15 @@ func Supported() bool {
 func Install(plan Plan) error {
 	if !Supported() {
 		return ErrUnsupported
+	}
+
+	// Naming the account is what lets the task run with nobody signed in, see
+	// taskPrincipal. Read here rather than by the caller so every install path
+	// gets it, and left empty on failure so the create still succeeds
+	if plan.User == "" {
+		if current, err := osuser.Current(); err == nil {
+			plan.User = current.Username
+		}
 	}
 
 	// The order, and which steps are allowed to fail, are settled by

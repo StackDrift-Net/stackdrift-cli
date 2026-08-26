@@ -255,7 +255,17 @@ The answers, and what the last update check found, are kept in
 
 It runs as you, not as root, because the credentials it needs are in your own
 config directory. On Linux the installer also enables lingering so the service
-keeps running on a server nobody is logged in to.
+keeps running on a server nobody is logged in to, and on Windows the task is
+registered to run whether or not you are signed in, with no password stored. A
+Windows task registered that way reaches local disk but not a network share, so
+a project scanned off a UNC path or a mapped drive is only swept while you are
+actually logged on.
+
+Lingering arms the timer at boot, which needs your home directory readable then.
+Where it is not, an encrypted home being the usual reason, the installer also
+writes `~/.config/autostart/stackdrift-arm-watch.desktop`, which arms the timer
+five minutes after you log in. It is written on every Linux install and does
+nothing on a machine that was already armed.
 
 **The service belongs to the account that installs it.** Installing it as a
 second account gives the machine a second watcher, so install it as the account

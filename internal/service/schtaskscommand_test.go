@@ -103,6 +103,45 @@ func TestTaskInstallSteps_Daily_CarriesTheDailySchedule(t *testing.T) {
 	}
 }
 
+// A task created with no /ru carries an InteractiveToken principal, which only
+// runs while that account is logged on at the console. A server nobody logs in
+// to registered the task, reported it enabled and never once ran it, which is
+// the silent failure this closes
+func TestTaskInstallSteps_WithAUser_RunsWhetherOrNotTheUserIsLoggedOn(t *testing.T) {
+	steps := taskInstallSteps(Plan{Interval: config.IntervalDaily, Exec: `C:\stackdrift.exe`, User: `CORP\vince`})
+
+	create := strings.Join(steps[2].Args, " ")
+	if !strings.Contains(create, `/ru CORP\vince`) {
+		t.Fatalf("expected the task to name its principal, got %q", create)
+	}
+	if !strings.Contains(create, "/np") {
+		t.Fatalf("expected S4U so no logon is needed, got %q", create)
+	}
+}
+
+// S4U is chosen precisely so an unattended install needs no secret
+func TestTaskInstallSteps_WithAUser_StoresNoPassword(t *testing.T) {
+	steps := taskInstallSteps(Plan{Interval: config.IntervalDaily, Exec: `C:\stackdrift.exe`, User: `CORP\vince`})
+
+	if create := strings.Join(steps[2].Args, " "); strings.Contains(create, "/rp") {
+		t.Fatalf("a password must never be stored, got %q", create)
+	}
+}
+
+// schtasks rejects /np on its own, so an unknown account keeps the old shape
+// rather than registering nothing at all
+func TestTaskInstallSteps_NoUser_OmitsThePrincipalEntirely(t *testing.T) {
+	steps := taskInstallSteps(Plan{Interval: config.IntervalDaily, Exec: `C:\stackdrift.exe`})
+
+	create := strings.Join(steps[2].Args, " ")
+	if strings.Contains(create, "/np") {
+		t.Fatalf("/np without /ru is rejected by schtasks, got %q", create)
+	}
+	if strings.Contains(create, "/ru") {
+		t.Fatalf("expected no principal when the account is unknown, got %q", create)
+	}
+}
+
 // Creating the task IS the install; everything else is housekeeping. Making the
 // kick-off fatal deleted the user's working task, registered the new one, then
 // reported failure so the preference was never saved, leaving the machine on
