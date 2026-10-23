@@ -2,6 +2,7 @@ package detect
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"os"
 	"os/exec"
@@ -13,16 +14,19 @@ import (
 
 // Debian, Ubuntu, Red Hat and SUSE backport fixes into their PHP under the
 // version they first shipped, so their build compared against php.net reads as
-// years behind and full of CVEs it does not have. Those packages always land in
-// the system bin directories. Anything under /opt or /usr/local, a control
-// panel's build included, is upstream even when a package manager put it there
-var distroBinDirs = []string{"/usr/bin", "/usr/sbin", "/bin", "/sbin"}
+// years behind and full of CVEs it does not have. Those packages land in the
+// system bin directories, or for Red Hat's own Software Collections under
+// /opt/rh. Anything else under /opt or /usr/local, a control panel's build
+// included, is upstream even when a package manager put it there
+var distroBinDirs = []string{"/usr/bin", "/usr/sbin", "/bin", "/sbin", "/opt/rh/*/root/usr/bin", "/opt/rh/*/root/usr/sbin"}
 
-// Variables so a test can point them at a fake package database
+// Variables so a test can point them at a fake system
 var (
-	dpkgInfoDir    = "/var/lib/dpkg/info"
-	dpkgStatusPath = "/var/lib/dpkg/status"
-	rpmRelease     = queryRpmRelease
+	dpkgInfoDir       = "/var/lib/dpkg/info"
+	dpkgStatusPath    = "/var/lib/dpkg/status"
+	hostOsReleasePath = SourceOsRelease
+	rpmOwner          = queryRpmOwner
+	rpmDatabaseDirs   = []string{"/var/lib/rpm", "/usr/lib/sysimage/rpm"}
 )
 
 // Sury ships php.net's point releases into the same system directories, from
@@ -30,8 +34,26 @@ var (
 // git-buildpackage snapshot. No distribution's own revision looks like either
 var suryRevisionRe = regexp.MustCompile(`deb\.sury\.org|\+0~\d{8}\.\d+\+[a-z]+[\d.]+~\d+\.gbp[0-9a-f]+$`)
 
-// Remi follows upstream on Red Hat systems, and Fedora's own packages do too
+// Remi follows upstream on Red Hat systems. Fedora's own release tag only
+// matters when the system cannot say what it is
 var upstreamRpmReleaseRe = regexp.MustCompile(`remi|\.fc\d+`)
+
+// Red Hat's rebuilds and SUSE's enterprise and Leap releases. Fedora, Amazon
+// Linux and the rolling openSUSE releases ship php.net's point releases
+var backportingRpmIDs = map[string]bool{
+	"rhel": true, "centos": true, "rocky": true, "almalinux": true, "ol": true, "cloudlinux": true,
+	"sles": true, "sled": true, "sle-micro": true, "opensuse-leap": true,
+}
+
+var rollingSuseIDs = map[string]bool{"opensuse-tumbleweed": true, "opensuse-slowroll": true, "opensuse-microos": true}
+
+type rpmAnswer int
+
+const (
+	rpmNotOwned rpmAnswer = iota
+	rpmOwned
+	rpmUnknown
+)
 
 func distroPackagedPhp(path string) bool {
 	if !inDistroBinDir(path) {
@@ -40,20 +62,54 @@ func distroPackagedPhp(path string) bool {
 	if version, owned := dpkgOwnerVersion(path); owned {
 		return !suryRevisionRe.MatchString(version)
 	}
-	if release, owned := rpmRelease(path); owned {
+
+	backports, known := rpmBackportingHost()
+	if known && !backports {
+		return false
+	}
+
+	release, answer := rpmOwner(path)
+	switch answer {
+	case rpmNotOwned:
+		return false
+	case rpmOwned:
 		return !upstreamRpmReleaseRe.MatchString(release)
 	}
-	return false
+	// rpm could not answer, which on a system that backports would turn a
+	// patched build into a false report, so it is left out
+	return true
 }
 
 func inDistroBinDir(path string) bool {
 	dir := filepath.Dir(path)
-	for _, bin := range distroBinDirs {
-		if dir == filepath.Clean(bin) {
+	for _, pattern := range distroBinDirs {
+		if matched, _ := filepath.Match(filepath.Clean(pattern), dir); matched {
 			return true
 		}
 	}
 	return false
+}
+
+// rpmBackportingHost reads the system's own description. Unknown when there is
+// none, which leaves the decision to the package's release tag
+func rpmBackportingHost() (backports, known bool) {
+	fields := readOsRelease(hostOsReleasePath)
+	if fields == nil {
+		return false, false
+	}
+	id := fields["ID"]
+	if rollingSuseIDs[id] {
+		return false, true
+	}
+	if backportingRpmIDs[id] {
+		return true, true
+	}
+	for _, like := range strings.Fields(fields["ID_LIKE"]) {
+		if like == "rhel" || like == "centos" || like == "suse" {
+			return true, true
+		}
+	}
+	return false, true
 }
 
 // dpkgOwnerVersion finds the package whose file list names the binary, then
@@ -119,21 +175,39 @@ func dpkgVersion(pkg string) string {
 	return ""
 }
 
-// rpm keeps its database in a format only rpm reads, so this asks it. A file no
-// package owns makes rpm exit non-zero, which is the not owned answer
-func queryRpmRelease(path string) (string, bool) {
+// rpm keeps its database in a format only rpm reads, so this asks it. Only its
+// own not owned answer counts as one. A timeout, a locked or damaged database,
+// or a database with no rpm to read it is unknown
+func queryRpmOwner(path string) (string, rpmAnswer) {
 	rpm, err := exec.LookPath("rpm")
 	if err != nil {
-		return "", false
+		for _, dir := range rpmDatabaseDirs {
+			if isDir(dir) {
+				return "", rpmUnknown
+			}
+		}
+		return "", rpmNotOwned
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
-	output, err := exec.CommandContext(ctx, rpm, "-qf", "--queryformat", "%{RELEASE}\n", path).Output()
-	if err != nil {
-		return "", false
+	var stdout, stderr bytes.Buffer
+	cmd := exec.CommandContext(ctx, rpm, "-qf", "--queryformat", "%{RELEASE}\n", path)
+	cmd.Env = append(os.Environ(), "LC_ALL=C")
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+
+	if err := cmd.Run(); err != nil {
+		if bytes.Contains(stdout.Bytes(), []byte("is not owned by any package")) ||
+			bytes.Contains(stderr.Bytes(), []byte("is not owned by any package")) {
+			return "", rpmNotOwned
+		}
+		return "", rpmUnknown
 	}
-	release, _, _ := strings.Cut(strings.TrimSpace(string(output)), "\n")
-	return release, release != ""
+
+	release, _, _ := strings.Cut(strings.TrimSpace(stdout.String()), "\n")
+	if release == "" {
+		return "", rpmUnknown
+	}
+	return release, rpmOwned
 }

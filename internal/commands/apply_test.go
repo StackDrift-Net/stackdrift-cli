@@ -197,23 +197,30 @@ func TestSupportingFor_Csproj_BundlesSiblingLockAndTreeWideProps(t *testing.T) {
 	}
 }
 
-func TestTechnologyItems_FirstRun_InstalledPhpUntickedDockerfilePhpTicked(t *testing.T) {
-	result := &detect.Result{Technologies: []detect.Technology{
+func phpDetections() *detect.Result {
+	return &detect.Result{Technologies: []detect.Technology{
 		{Name: "PHP", Version: "8.2", Kernel: "8.2.34", Category: "Runtime", Source: detect.SourceHostPrefix + "/usr/bin/php8.2"},
 		{Name: "PHP", Version: "8.4", Category: "Runtime", Source: "Dockerfile"},
 	}}
+}
 
-	items := technologyItems(result, &config.ProjectConfig{})
+func TestTechnologyItems_FirstRunWithInstalledPhp_StartsItUnticked(t *testing.T) {
+	items := technologyItems(phpDetections(), &config.ProjectConfig{})
 
 	if items[0].Selected {
 		t.Fatal("PHP installed on the machine must start unticked so --yes never adds it")
 	}
+}
+
+func TestTechnologyItems_FirstRunWithDockerfilePhp_StartsItTicked(t *testing.T) {
+	items := technologyItems(phpDetections(), &config.ProjectConfig{})
+
 	if !items[1].Selected {
 		t.Fatal("PHP named by the project's Dockerfile should start ticked")
 	}
 }
 
-func TestPrintDetectionNotes_EveryNoteIsShown(t *testing.T) {
+func TestPrintDetectionNotes_SeveralNotes_PrintsEach(t *testing.T) {
 	result := &detect.Result{Notes: []string{"Not listing PHP 8.3.6 (/usr/bin/php8.3).", "second"}}
 
 	out := captureOutput(func() { printDetectionNotes(result) })

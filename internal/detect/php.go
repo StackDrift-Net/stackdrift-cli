@@ -33,7 +33,7 @@ var phpLineRe = regexp.MustCompile(`^\d+\.\d+`)
 // binaries every packager ships without picking up phpize or php-config
 var phpBinaryNameRe = regexp.MustCompile(`^php(?:-fpm)?(?:\d+(?:\.\d+)?)?$`)
 
-// Up to 7.4 the Windows php.exe is a launcher and the engine DLL beside it
+// Before 8.4 the Windows php.exe is a launcher and the engine DLL it loads
 // carries the version
 var phpEngineDllRe = regexp.MustCompile(`(?i)^php\d+(?:ts)?\.dll$`)
 
@@ -59,6 +59,22 @@ var unixPhpGlobs = []string{
 	"/opt/php*/bin/php",
 	"/opt/homebrew/opt/php*/bin/php",
 	"/usr/local/opt/php*/bin/php",
+	"/home/linuxbrew/.linuxbrew/opt/php*/bin/php",
+	"/opt/rh/rh-php*/root/usr/bin/php",
+}
+
+// Version managers keep one install per version under the home directory, and
+// put it on the PATH only from a shell profile
+var homePhpGlobs = []string{
+	".phpbrew/php/*/bin/php",
+	".phpenv/versions/*/bin/php",
+	".asdf/installs/php/*/bin/php",
+	".local/share/mise/installs/php/*/bin/php",
+	".config/herd-lite/bin/php",
+}
+
+var homePhpDirs = []string{
+	"Library/Application Support/Herd/bin",
 }
 
 type phpInstall struct {
@@ -103,26 +119,41 @@ func appendPhpHost(result *Result, candidates []string) {
 	for _, install := range oldestPerPhpLine(packaged) {
 		result.Notes = append(result.Notes, "Not listing PHP "+install.Version+" ("+install.Path+"). "+
 			"It is the distribution's own package, which takes backported fixes without changing its version, "+
-			"so the distribution entry covers it.")
+			"so comparing it with php.net would report fixes it already has. Its updates come from the distribution.")
 	}
 }
 
+// The same list has to come back whoever asks. On Linux and macOS the PATH is
+// set by a shell profile the scheduled watch never reads, so a PHP found only
+// through it would vanish from every sweep and the sweep would read that as
+// the install moving. Windows keeps its PATH in the registry, which a
+// scheduled task does read, and PHP there is often unzipped anywhere
 func phpCandidatePaths() []string {
-	var paths []string
-	for _, name := range []string{"php", "php-fpm"} {
-		if path, err := exec.LookPath(name); err == nil {
+	if runtime.GOOS == "windows" {
+		var paths []string
+		if path, err := exec.LookPath("php"); err == nil {
 			paths = append(paths, path)
 		}
-	}
-
-	if runtime.GOOS == "windows" {
 		return append(paths, globAll(windowsPhpGlobs())...)
 	}
 
+	var paths []string
 	for _, dir := range unixPhpDirs {
 		paths = append(paths, phpBinariesIn(dir)...)
 	}
-	return append(paths, globAll(unixPhpGlobs)...)
+	paths = append(paths, globAll(unixPhpGlobs)...)
+
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return paths
+	}
+	for _, dir := range homePhpDirs {
+		paths = append(paths, phpBinariesIn(filepath.Join(home, dir))...)
+	}
+	for _, pattern := range homePhpGlobs {
+		paths = append(paths, globAll([]string{filepath.Join(home, pattern)})...)
+	}
+	return paths
 }
 
 func windowsPhpGlobs() []string {
@@ -207,21 +238,60 @@ func phpInstallVersion(path string) string {
 	if !strings.EqualFold(filepath.Ext(path), ".exe") {
 		return ""
 	}
+	if engine := phpEngineFor(path); engine != "" {
+		return phpBinaryVersion(engine)
+	}
+	return ""
+}
 
-	dir := filepath.Dir(path)
+// phpEngineFor finds the engine DLL the launcher loads. A release unzipped
+// over an older one leaves the old engine beside the new, so the DLL php.exe
+// names is the one that counts. One that names none is only trusted when a
+// single engine sits beside it
+func phpEngineFor(exe string) string {
+	dir := filepath.Dir(exe)
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return ""
 	}
+	var engines []string
 	for _, entry := range entries {
-		if !phpEngineDllRe.MatchString(entry.Name()) {
-			continue
-		}
-		if version := phpBinaryVersion(filepath.Join(dir, entry.Name())); version != "" {
-			return version
+		if phpEngineDllRe.MatchString(entry.Name()) {
+			engines = append(engines, entry.Name())
 		}
 	}
+
+	content, ok := readCapped(exe)
+	if !ok {
+		return ""
+	}
+	launcher := asciiLower(content)
+
+	var named []string
+	for _, engine := range engines {
+		if strings.Contains(launcher, asciiLower(engine)) {
+			named = append(named, engine)
+		}
+	}
+
+	switch {
+	case len(named) == 1:
+		return filepath.Join(dir, named[0])
+	case len(named) == 0 && len(engines) == 1:
+		return filepath.Join(dir, engines[0])
+	}
 	return ""
+}
+
+// Only the letters, since the bytes of a binary are not text
+func asciiLower(value string) string {
+	out := []byte(value)
+	for i, b := range out {
+		if b >= 'A' && b <= 'Z' {
+			out[i] = b + 'a' - 'A'
+		}
+	}
+	return string(out)
 }
 
 // phpBinaryVersion streams the file rather than reading it whole, since a

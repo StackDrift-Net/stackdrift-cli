@@ -96,20 +96,9 @@ func leadingDigits(value string) string {
 }
 
 func detectOsRelease(result *Result, path string) {
-	file, err := os.Open(path)
-	if err != nil {
+	fields := readOsRelease(path)
+	if fields == nil {
 		return
-	}
-	defer file.Close()
-
-	fields := map[string]string{}
-	scanner := bufio.NewScanner(file)
-	for scanner.Scan() {
-		key, value, found := strings.Cut(scanner.Text(), "=")
-		if !found {
-			continue
-		}
-		fields[key] = strings.Trim(value, `"`)
 	}
 
 	name, known := distroNames[fields["ID"]]
@@ -123,6 +112,27 @@ func detectOsRelease(result *Result, path string) {
 		Category: "OperatingSystem",
 		Source:   SourceOsRelease,
 	})
+}
+
+// readOsRelease returns nil when the file cannot be read, so a caller can tell
+// an unknown system from one that names no ID
+func readOsRelease(path string) map[string]string {
+	file, err := os.Open(path)
+	if err != nil {
+		return nil
+	}
+	defer file.Close()
+
+	fields := map[string]string{}
+	scanner := bufio.NewScanner(file)
+	for scanner.Scan() {
+		key, value, found := strings.Cut(scanner.Text(), "=")
+		if !found {
+			continue
+		}
+		fields[key] = strings.Trim(value, `"'`)
+	}
+	return fields
 }
 
 func detectKernel(result *Result) {

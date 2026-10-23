@@ -15,6 +15,7 @@ import (
 // the host web root search.
 func TestMain(m *testing.M) {
 	hostUpdateProbe = func(func()) (detect.UpdateStatus, bool) { return detect.UpdateStatus{}, false }
+	detect.DisableHostSearchForTests()
 	os.Exit(m.Run())
 }
 

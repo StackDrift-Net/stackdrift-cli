@@ -11,12 +11,12 @@ import (
 // tests. Otherwise every Scan test would walk whatever /var and /usr happen to
 // hold on the machine running them, which is both slow and not reproducible.
 func TestMain(m *testing.M) {
-	webRootSearchRoots = nil
-	// The PHP search reads real binaries and asks rpm about them, so it is
-	// switched off unless a test hands it candidates of its own
-	phpHostCandidates = func() []string { return nil }
-	rpmRelease = func(string) (string, bool) { return "", false }
+	DisableHostSearchForTests()
+	// The package checks read the real dpkg database and ask rpm, so they see
+	// nothing unless a test sets up a fake system of its own
+	rpmOwner = func(string) (string, rpmAnswer) { return "", rpmNotOwned }
 	dpkgInfoDir = filepath.Join(os.TempDir(), "stackdrift-no-dpkg")
+	hostOsReleasePath = filepath.Join(os.TempDir(), "stackdrift-no-os-release")
 	os.Exit(m.Run())
 }
 

@@ -59,6 +59,14 @@ var skipDirs = map[string]bool{
 	"docs":         true,
 }
 
+// DisableHostSearchForTests stops a scan reading the machine's web roots and
+// installed PHP, so the tests of a package that scans do not depend on what
+// the machine running them has installed
+func DisableHostSearchForTests() {
+	webRootSearchRoots = nil
+	phpHostCandidates = func() []string { return nil }
+}
+
 func Scan(root string) (*Result, error) {
 	return ScanWithProgress(root, nil)
 }
@@ -123,7 +131,7 @@ func dedupeTechnologies(techs []Technology) []Technology {
 	for _, t := range techs {
 		key := t.Name + "|" + t.Version
 		if i, seen := at[key]; seen {
-			if out[i].Kernel == "" {
+			if out[i].Kernel == "" && takesBuildFrom(out[i], t) {
 				out[i].Kernel = t.Kernel
 			}
 			continue
@@ -132,4 +140,11 @@ func dedupeTechnologies(techs []Technology) []Technology {
 		out = append(out, t)
 	}
 	return out
+}
+
+// An image is an install of its own, so the PHP or .NET the machine has says
+// nothing about the build inside it, and a floating tag must stay a line. The
+// running kernel is the exception, since a container runs on the host's
+func takesBuildFrom(kept, other Technology) bool {
+	return kept.Source != "Dockerfile" || !IsHostSource(other.Source) || other.Source == SourceOsRelease
 }
