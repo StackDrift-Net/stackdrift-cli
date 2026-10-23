@@ -40,6 +40,8 @@ type Manifest struct {
 type Result struct {
 	Technologies []Technology
 	Manifests    []Manifest
+	// What the scan found and deliberately left out, for the user to be told
+	Notes []string
 }
 
 var skipDirs = map[string]bool{
@@ -103,6 +105,7 @@ func ScanWithProgress(root string, onHostDone func()) (*Result, error) {
 	result := &Result{
 		Technologies: dedupeTechnologies(technologies),
 		Manifests:    tree.Manifests,
+		Notes:        host.Notes,
 	}
 
 	return result, nil

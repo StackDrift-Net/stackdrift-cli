@@ -39,6 +39,7 @@ func scanHost(result *Result) {
 	// Runs on every platform, and after the operating system so the list reads
 	// machine first. .NET installs the same way everywhere.
 	scanDotNetHost(result)
+	scanPhpHost(result)
 }
 
 // attachRunningKernel records the build the machine is actually booted into on

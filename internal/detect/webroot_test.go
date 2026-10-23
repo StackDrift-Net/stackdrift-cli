@@ -12,6 +12,11 @@ import (
 // hold on the machine running them, which is both slow and not reproducible.
 func TestMain(m *testing.M) {
 	webRootSearchRoots = nil
+	// The PHP search reads real binaries and asks rpm about them, so it is
+	// switched off unless a test hands it candidates of its own
+	phpHostCandidates = func() []string { return nil }
+	rpmRelease = func(string) (string, bool) { return "", false }
+	dpkgInfoDir = filepath.Join(os.TempDir(), "stackdrift-no-dpkg")
 	os.Exit(m.Run())
 }
 

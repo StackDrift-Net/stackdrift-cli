@@ -323,6 +323,8 @@ Technologies:
 - .NET Core SDK and .NET Core Runtime, from a Dockerfile base image
 - Laravel, from `composer.json`
 - WordPress, from `wp-includes/version.php`
+- Every PHP installed on the machine, as php.net released it
+- PHP, from a Dockerfile `FROM php:` base image
 - The host operating system, from `/etc/os-release`
 - The running kernel build, recorded against that operating system
 - Operating systems named in a Dockerfile `FROM` line
@@ -340,8 +342,23 @@ and that is the one it runs. Installs are found through `DOTNET_ROOT`,
 `/etc/dotnet/install_location`, whichever `dotnet` is on the path, and the
 standard locations for each platform.
 
-These are found on the machine rather than in the directory being scanned, so
-they are listed unticked. Tick the ones the system you are tracking actually
+PHP is found the same way, one entry per line with its exact build: the `php`
+on the path, the system and `/usr/local` bin directories, Homebrew and MacPorts,
+Remi's collections, cPanel, Plesk, CloudLinux and LiteSpeed builds, and the
+usual Windows locations. The version is read from the binary itself, so nothing
+is run. If two copies of one line are installed, the older build is listed,
+since nothing moves one onto the other.
+
+PHP from Debian, Ubuntu, Red Hat or SUSE's own packages is left out, and the
+scan says so. Those distributions backport fixes without changing the version,
+so comparing their PHP with php.net would report a patched machine as out of
+date and vulnerable. The distribution entry covers it instead. PHP from Sury's
+repositories, Remi, Fedora, Alpine, a Docker `php` image or a source build
+follows php.net and is listed. A `composer.json` is not read for PHP, because its
+`php` requirement is a minimum rather than the version that runs.
+
+.NET and PHP installs are found on the machine rather than in the directory
+being scanned, so they are listed unticked. Tick the ones the system you are tracking actually
 runs.
 
 Dependency manifests:

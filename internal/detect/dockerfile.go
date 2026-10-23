@@ -47,6 +47,11 @@ func detectDockerImage(result *Result, image string) {
 		return
 	}
 
+	if lastSegment(repo) == "php" {
+		addPhpImage(result, tag)
+		return
+	}
+
 	name, known := dockerImageDistros[lastSegment(repo)]
 	if !known {
 		return

@@ -47,6 +47,7 @@ func scan(client *api.Client, dir string, assumeYes bool) error {
 	// Before anything is counted or shown, so an entry the catalog does not
 	// offer to the CLI is never put to the user in the first place.
 	loadHiddenNames(client).drop(result)
+	printDetectionNotes(result)
 
 	if len(result.Technologies) == 0 && len(result.Manifests) == 0 {
 		ui.Println("No supported technologies or dependency manifests were found here.")
@@ -149,6 +150,14 @@ func scan(client *api.Client, dir string, assumeYes bool) error {
 	// for is finished and reported before anything else is put to them.
 	offerWatchService(assumeYes)
 	return nil
+}
+
+// printDetectionNotes says what was found and deliberately left out, so an
+// install the user can see on the machine does not read as one the scan missed
+func printDetectionNotes(result *detect.Result) {
+	for _, note := range result.Notes {
+		ui.Println(note)
+	}
 }
 
 // reportScan dates the check on the website and passes on what the machine's

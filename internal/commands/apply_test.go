@@ -196,3 +196,29 @@ func TestSupportingFor_Csproj_BundlesSiblingLockAndTreeWideProps(t *testing.T) {
 		t.Fatalf("expected exactly 2 supporting files, got %d", len(support))
 	}
 }
+
+func TestTechnologyItems_FirstRun_InstalledPhpUntickedDockerfilePhpTicked(t *testing.T) {
+	result := &detect.Result{Technologies: []detect.Technology{
+		{Name: "PHP", Version: "8.2", Kernel: "8.2.34", Category: "Runtime", Source: detect.SourceHostPrefix + "/usr/bin/php8.2"},
+		{Name: "PHP", Version: "8.4", Category: "Runtime", Source: "Dockerfile"},
+	}}
+
+	items := technologyItems(result, &config.ProjectConfig{})
+
+	if items[0].Selected {
+		t.Fatal("PHP installed on the machine must start unticked so --yes never adds it")
+	}
+	if !items[1].Selected {
+		t.Fatal("PHP named by the project's Dockerfile should start ticked")
+	}
+}
+
+func TestPrintDetectionNotes_EveryNoteIsShown(t *testing.T) {
+	result := &detect.Result{Notes: []string{"Not listing PHP 8.3.6 (/usr/bin/php8.3).", "second"}}
+
+	out := captureOutput(func() { printDetectionNotes(result) })
+
+	if !strings.Contains(out, "Not listing PHP 8.3.6 (/usr/bin/php8.3).") || !strings.Contains(out, "second") {
+		t.Fatalf("expected both notes, got %q", out)
+	}
+}
