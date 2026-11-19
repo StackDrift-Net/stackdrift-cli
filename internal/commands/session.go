@@ -16,7 +16,7 @@ var errSubscriptionLapsed = errors.New("your StackDrift plan has lapsed, so chan
 // simply wrong.
 var errNoPlan = errors.New("your StackDrift account has no active plan, so changes are refused")
 
-// A token lasts 90 days and can be revoked from the website at any time, so
+// A token expires and can be revoked from the website at any time, so
 // holding one on disk is not proof of a session. Commands are checked before
 // they start because the expensive part of a run is local: scan walks the whole
 // filesystem before it ever calls the API, and failing at the end of that is a
