@@ -389,7 +389,7 @@ func TestScan_HostPhpInstalled_ReportedAsAHostEntry(t *testing.T) {
 	}
 }
 
-func TestScan_DistroPackagedPhp_NoteReachesTheResult(t *testing.T) {
+func TestScan_DistroPackagedPhp_ReachesTheResultWithItsPackageBuild(t *testing.T) {
 	_, bin, info := fakeSystem(t)
 	binary := filepath.Join(bin, "php8.3")
 	ownByDpkg(t, info, "php8.3-cli", "8.3.6-0ubuntu0.24.04.13", binary)
@@ -401,8 +401,29 @@ func TestScan_DistroPackagedPhp_NoteReachesTheResult(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	php, ok := findTech(result.Technologies, "PHP")
+	if !ok || php.Kernel != "8.3.6-0ubuntu0.24.04.13" {
+		t.Fatalf("expected Ubuntu's PHP with its package build, got %+v", result.Technologies)
+	}
+}
+
+func TestScan_UnreadableDistroPackage_NoteReachesTheResult(t *testing.T) {
+	_, bin, info := fakeSystem(t)
+	binary := filepath.Join(bin, "php8.3")
+	write(t, info, "php8.3-cli.list", binary+"\n")
+	writePhpBinary(t, binary, "8.3.6", 10)
+	usePhpCandidates(t, binary)
+
+	result, err := Scan(realTempDir(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+
 	if len(result.Notes) != 1 || !strings.Contains(result.Notes[0], "Not listing PHP 8.3.6") {
 		t.Fatalf("expected the skipped build noted, got %v", result.Notes)
+	}
+	if len(result.Uncertain) != 1 {
+		t.Fatalf("expected PHP marked uncertain on the scan result, got %v", result.Uncertain)
 	}
 }
 

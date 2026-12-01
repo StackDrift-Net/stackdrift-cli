@@ -8,6 +8,8 @@ type Technology struct {
 	Kernel   string
 	Category string
 	Source   string
+	// The distribution packaged it, so Kernel is the package's build
+	DistroPackaged bool
 }
 
 const (
@@ -42,6 +44,8 @@ type Result struct {
 	Manifests    []Manifest
 	// What the scan found and deliberately left out, for the user to be told
 	Notes []string
+	// Technologies installed but left out, so their absence proves nothing
+	Uncertain []string
 }
 
 var skipDirs = map[string]bool{
@@ -114,6 +118,7 @@ func ScanWithProgress(root string, onHostDone func()) (*Result, error) {
 		Technologies: dedupeTechnologies(technologies),
 		Manifests:    tree.Manifests,
 		Notes:        host.Notes,
+		Uncertain:    host.Uncertain,
 	}
 
 	return result, nil

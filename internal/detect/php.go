@@ -80,6 +80,8 @@ var homePhpDirs = []string{
 type phpInstall struct {
 	Path    string
 	Version string
+	// The distribution's package build, empty for an upstream install
+	Build string
 }
 
 // Swapped in tests, so a scan never reads whatever PHP the test machine has
@@ -90,37 +92,73 @@ func scanPhpHost(result *Result) {
 }
 
 func appendPhpHost(result *Result, candidates []string) {
-	var installs, packaged []phpInstall
+	var upstream, packaged, unreadable []phpInstall
 	for _, path := range resolvedPaths(candidates) {
 		version := phpInstallVersion(path)
 		if version == "" {
 			continue
 		}
 		install := phpInstall{Path: path, Version: version}
-		if distroPackagedPhp(path) {
+		build, isPackaged := distroPackageBuild(path, version)
+		switch {
+		case !isPackaged:
+			upstream = append(upstream, install)
+		case build != "":
+			install.Build = build
 			packaged = append(packaged, install)
-			continue
+		default:
+			unreadable = append(unreadable, install)
 		}
-		installs = append(installs, install)
 	}
 
-	for _, install := range oldestPerPhpLine(installs) {
-		result.Technologies = append(result.Technologies, Technology{
-			Name:     "PHP",
-			Version:  phpLine(install.Version),
-			Kernel:   install.Version,
-			Category: "Runtime",
-			Source:   SourceHostPrefix + install.Path,
-		})
+	// A line has one row, and an upstream copy on it is the one php.net can judge
+	upstreamLines := oldestPerPhpLine(upstream)
+	appendPhpRows(result, upstreamLines, false)
+	appendPhpRows(result, linesMissingFrom(oldestPerPhpLine(packaged), upstreamLines), true)
+
+	if len(unreadable) > 0 {
+		result.Uncertain = append(result.Uncertain, "PHP")
 	}
 
 	// Said out loud, since a PHP that is plainly installed and then missing
 	// from the list reads as the scan failing to find it
-	for _, install := range oldestPerPhpLine(packaged) {
+	for _, install := range oldestPerPhpLine(unreadable) {
 		result.Notes = append(result.Notes, "Not listing PHP "+install.Version+" ("+install.Path+"). "+
 			"It is the distribution's own package, which takes backported fixes without changing its version, "+
-			"so comparing it with php.net would report fixes it already has. Its updates come from the distribution.")
+			"and its package build could not be read, so comparing it with php.net would report fixes it already has. "+
+			"Its updates come from the distribution.")
 	}
+}
+
+func appendPhpRows(result *Result, installs []phpInstall, packaged bool) {
+	for _, install := range installs {
+		build := install.Build
+		if build == "" {
+			build = install.Version
+		}
+		result.Technologies = append(result.Technologies, Technology{
+			Name:           "PHP",
+			Version:        phpLine(install.Version),
+			Kernel:         build,
+			Category:       "Runtime",
+			Source:         SourceHostPrefix + install.Path,
+			DistroPackaged: packaged,
+		})
+	}
+}
+
+func linesMissingFrom(installs, taken []phpInstall) []phpInstall {
+	lines := map[string]bool{}
+	for _, install := range taken {
+		lines[phpLine(install.Version)] = true
+	}
+	var out []phpInstall
+	for _, install := range installs {
+		if !lines[phpLine(install.Version)] {
+			out = append(out, install)
+		}
+	}
+	return out
 }
 
 // The same list has to come back whoever asks. On Linux and macOS the PATH is

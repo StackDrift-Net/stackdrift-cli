@@ -239,6 +239,39 @@ func TestMovedVersions_NameCaseDiffers_IsStillTheSameTechnology(t *testing.T) {
 	}
 }
 
+// A distribution's PHP on the host says nothing about a row added for a
+// container or by hand, so it must never replace one
+func TestMovedVersions_PackagedDetectionAgainstAnUnpackagedRow_IsNotAMove(t *testing.T) {
+	for _, kernel := range []string{"", "8.4.27"} {
+		cfg := trackedCfg(config.TrackedTechnology{ID: 40, Name: "PHP", Version: "8.4", Kernel: kernel})
+		detected := []detect.Technology{{Name: "PHP", Version: "8.3", Kernel: "8.3.6-0ubuntu0.24.04.13", DistroPackaged: true}}
+
+		if got := moves(detected, cfg); len(got) != 0 {
+			t.Errorf("kernel %q: expected the tracked row left alone, got %+v", kernel, got)
+		}
+	}
+}
+
+// A release upgrade moves the distribution's PHP to a new line
+func TestMovedVersions_PackagedDetectionAgainstAPackagedRow_IsAMove(t *testing.T) {
+	cfg := trackedCfg(config.TrackedTechnology{ID: 40, Name: "PHP", Version: "8.1", Kernel: "8.1.2-1ubuntu2.28"})
+	detected := []detect.Technology{{Name: "PHP", Version: "8.3", Kernel: "8.3.6-0ubuntu0.24.04.13", DistroPackaged: true}}
+
+	if got := moves(detected, cfg); len(got) != 1 || got[0].ToVer != "8.3" {
+		t.Fatalf("expected the release upgrade read as a move, got %+v", got)
+	}
+}
+
+func TestMarkUncertain_NameLeftOutOfTheScan_IsLeftAlone(t *testing.T) {
+	unresolved := map[string]bool{}
+
+	markUncertain(unresolved, &detect.Result{Uncertain: []string{"PHP"}})
+
+	if !unresolved["php"] {
+		t.Fatalf("expected PHP left alone by the sweep, got %v", unresolved)
+	}
+}
+
 // Retiring on the strength of an add that did not happen is the one way this
 // loses a technology outright.
 func TestRetireSuperseded_ReplacementNeverLanded_RetiresNothing(t *testing.T) {

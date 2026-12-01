@@ -55,29 +55,66 @@ const (
 	rpmUnknown
 )
 
-func distroPackagedPhp(path string) bool {
+// The characters the website accepts in a build
+var packageBuildRe = regexp.MustCompile(`^[A-Za-z0-9.+~_-]{1,100}$`)
+
+// distroPackageBuild says whether the distribution packaged the binary, and its
+// package build, whose revision tells the website to judge it by the
+// distribution rather than php.net, empty when that cannot be read
+func distroPackageBuild(path, version string) (string, bool) {
 	if !inDistroBinDir(path) {
-		return false
+		return "", false
 	}
-	if version, owned := dpkgOwnerVersion(path); owned {
-		return !suryRevisionRe.MatchString(version)
+	if pkgVersion, owned := dpkgOwnerVersion(path); owned {
+		if suryRevisionRe.MatchString(pkgVersion) {
+			return "", false
+		}
+		return packageBuild(version, withoutEpoch(pkgVersion)), true
 	}
 
 	backports, known := rpmBackportingHost()
 	if known && !backports {
-		return false
+		return "", false
 	}
 
-	release, answer := rpmOwner(path)
+	versionRelease, answer := rpmOwner(path)
 	switch answer {
 	case rpmNotOwned:
-		return false
+		return "", false
 	case rpmOwned:
-		return !upstreamRpmReleaseRe.MatchString(release)
+		if upstreamRpmReleaseRe.MatchString(versionRelease) {
+			return "", false
+		}
+		return packageBuild(version, versionRelease), true
 	}
 	// rpm could not answer, which on a system that backports would turn a
 	// patched build into a false report, so it is left out
-	return true
+	return "", true
+}
+
+// A package build only counts when it names the binary's own release and a revision
+func packageBuild(binaryVersion, build string) string {
+	if !strings.HasPrefix(build, binaryVersion+"-") || !packageBuildRe.MatchString(build) {
+		return ""
+	}
+	return build
+}
+
+// The website recognises a distribution's build by a revision after the
+// release, which php.net never writes apart from -dev
+var packagedPhpBuildRe = regexp.MustCompile(`^\d+\.\d+\.\d+-(.+)$`)
+
+// IsDistroPackagedPhpBuild says whether a PHP build is a distribution package's
+func IsDistroPackagedPhpBuild(build string) bool {
+	match := packagedPhpBuildRe.FindStringSubmatch(strings.TrimSpace(build))
+	return match != nil && match[1] != "dev"
+}
+
+func withoutEpoch(version string) string {
+	if _, rest, found := strings.Cut(version, ":"); found {
+		return rest
+	}
+	return version
 }
 
 func inDistroBinDir(path string) bool {
@@ -175,9 +212,10 @@ func dpkgVersion(pkg string) string {
 	return ""
 }
 
-// rpm keeps its database in a format only rpm reads, so this asks it. Only its
-// own not owned answer counts as one. A timeout, a locked or damaged database,
-// or a database with no rpm to read it is unknown
+// rpm keeps its database in a format only rpm reads, so this asks it for the
+// owning package's version and release. Only its own not owned answer counts
+// as one. A timeout, a locked or damaged database, or a database with no rpm
+// to read it is unknown
 func queryRpmOwner(path string) (string, rpmAnswer) {
 	rpm, err := exec.LookPath("rpm")
 	if err != nil {
@@ -193,7 +231,7 @@ func queryRpmOwner(path string) (string, rpmAnswer) {
 	defer cancel()
 
 	var stdout, stderr bytes.Buffer
-	cmd := exec.CommandContext(ctx, rpm, "-qf", "--queryformat", "%{RELEASE}\n", path)
+	cmd := exec.CommandContext(ctx, rpm, "-qf", "--queryformat", "%{VERSION}-%{RELEASE}\n", path)
 	cmd.Env = append(os.Environ(), "LC_ALL=C")
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 

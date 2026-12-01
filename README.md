@@ -355,12 +355,15 @@ copies of one line are installed, the older build is listed, since nothing
 moves one onto the other.
 
 PHP from Debian, Ubuntu, Red Hat (and its rebuilds) or SUSE's own packages is
-left out, and the scan says so. Those distributions backport fixes without
-changing the version, so comparing their PHP with php.net would report a
-patched machine as out of date and vulnerable. Its updates come from the
-distribution. PHP from Sury's repositories, Remi, Fedora, Amazon Linux, the
-rolling openSUSE releases, Alpine, a Docker `php` image or a source build
-follows php.net and is listed. A `composer.json` is not read for PHP, because
+listed with the package's build, such as `8.3.6-0ubuntu0.24.04.13`. Those
+distributions backport fixes without changing the version, so StackDrift
+judges that PHP by the distribution's support rather than by php.net, and
+leaves php.net's patch releases and CVE list out of it. When the package's
+build cannot be read, the PHP is left out and the scan says so. If a line has
+both a distribution package and another copy, the other copy is listed. PHP
+from Sury's repositories, Remi, Fedora, Amazon Linux, the rolling openSUSE
+releases, Alpine, a Docker `php` image or a source build follows php.net and is
+listed with its php.net build. A `composer.json` is not read for PHP, because
 its `php` requirement is a minimum rather than the version that runs.
 
 A Dockerfile `FROM php:8.3` describes the image, not the machine, so its entry

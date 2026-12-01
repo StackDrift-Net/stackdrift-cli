@@ -142,6 +142,7 @@ func cycleProject(client *api.Client, hidden hiddenNames, cfg *config.ProjectCon
 		for name := range resolveVersionLinesReporting(client, scanned, cfg.Technologies) {
 			unresolved[name] = true
 		}
+		markUncertain(unresolved, scanned)
 		watched = append(watched, watchPaths(scanned)...)
 		merged.Technologies = append(merged.Technologies, scanned.Technologies...)
 
@@ -291,6 +292,11 @@ func movedVersions(
 		if row.ID == 0 || row.Version == "" || row.Version == detected[seen].Version {
 			continue
 		}
+		// A distribution's PHP on the host only replaces a row it put there,
+		// another row may describe a container or a copy added by hand
+		if detected[seen].DistroPackaged && !detect.IsDistroPackagedPhpBuild(row.Kernel) {
+			continue
+		}
 
 		moves = append(moves, move{
 			Name:       row.Name,
@@ -382,6 +388,13 @@ func countTracked(cfg *config.ProjectConfig, name string) int {
 		}
 	}
 	return count
+}
+
+// markUncertain leaves alone a technology the scan found but could not report
+func markUncertain(unresolved map[string]bool, scanned *detect.Result) {
+	for _, name := range scanned.Uncertain {
+		unresolved[strings.ToLower(name)] = true
+	}
 }
 
 func trackedAt(cfg *config.ProjectConfig, name string) int {
