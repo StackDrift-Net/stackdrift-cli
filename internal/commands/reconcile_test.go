@@ -14,7 +14,7 @@ import (
 
 func TestTrackedFromServer_RemovedTechnology_IsNoLongerTracked(t *testing.T) {
 	// Deleted on the website, so the link must forget it and offer it again.
-	tracked := trackedFromServer([]api.Technology{{ID: 1, Name: "WordPress", Version: "6.8.3"}})
+	tracked := trackedFromServer([]api.Technology{{ID: 1, Name: "WordPress", Version: "6.8.3"}}, nil)
 
 	keys := map[string]bool{}
 	for _, item := range tracked {
@@ -32,7 +32,7 @@ func TestTrackedFromServer_AddedOnTheWebsite_BecomesTracked(t *testing.T) {
 	// Added on the website, so the CLI must not add a second copy.
 	tracked := trackedFromServer([]api.Technology{
 		{ID: 4, Name: "Laravel", Version: "11", Category: "Framework"},
-	})
+	}, nil)
 
 	if len(tracked) != 1 || tracked[0].Name != "Laravel" {
 		t.Fatalf("expected the server's technology adopted, got %+v", tracked)
@@ -43,7 +43,7 @@ func TestTrackedFromServer_AddedOnTheWebsite_BecomesTracked(t *testing.T) {
 }
 
 func TestTrackedFromServer_EmptyProject_ClearsEverything(t *testing.T) {
-	if tracked := trackedFromServer(nil); len(tracked) != 0 {
+	if tracked := trackedFromServer(nil, nil); len(tracked) != 0 {
 		t.Fatalf("expected nothing tracked, got %+v", tracked)
 	}
 }

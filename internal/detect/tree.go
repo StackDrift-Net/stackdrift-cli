@@ -53,6 +53,8 @@ func scanTree(root string, result *Result) error {
 			detectDockerfile(result, path)
 		case isWordPressVersionFile(path, name):
 			detectWordPress(result, root, path)
+		case isRuntimeConfig(lower):
+			detectSelfContainedApp(result, path, path)
 		}
 		return nil
 	})

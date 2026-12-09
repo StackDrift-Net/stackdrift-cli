@@ -211,6 +211,37 @@ func TestScan_WithYes_AddsDetectedProjectTechnologies(t *testing.T) {
 	}
 }
 
+// A self-contained app in the scanned directory is the project, and its row is
+// remembered as an app's so no sweep ever moves it away
+func TestScan_WithYes_SelfContainedApp_IsAddedAndRememberedAsBundled(t *testing.T) {
+	var added []api.AddTechnologyRequest
+	client := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/technologies") {
+			var req api.AddTechnologyRequest
+			_ = decodeJSON(r, &req)
+			added = append(added, req)
+		}
+		_, _ = w.Write([]byte(`{"id":7,"name":"Demo","technologies":[]}`))
+	})
+
+	dir := linkedDir(t, 7)
+	writeFile(t, dir, "Shop.runtimeconfig.json",
+		`{"runtimeOptions":{"includedFrameworks":[{"name":"Microsoft.NETCore.App","version":"42.0.3"}]}}`)
+	writeFile(t, dir, "libcoreclr.so", "x")
+
+	if err := scan(client, dir, true); err != nil {
+		t.Fatal(err)
+	}
+
+	if len(added) != 1 || added[0].Name != ".NET Core Runtime" || added[0].Version != "42.0" || added[0].Kernel != "42.0.3" {
+		t.Fatalf("expected the bundled runtime added, got %+v", added)
+	}
+	cfg, err := config.LoadProject(dir)
+	if err != nil || cfg == nil || len(cfg.Technologies) != 1 || !cfg.Technologies[0].Bundled {
+		t.Fatalf("expected the row remembered as an app's, got %+v %v", cfg, err)
+	}
+}
+
 func TestScan_WithYes_DoesNotAddTheMachineOperatingSystem(t *testing.T) {
 	var added []api.AddTechnologyRequest
 	client := serve(t, func(w http.ResponseWriter, r *http.Request) {

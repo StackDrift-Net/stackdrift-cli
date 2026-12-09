@@ -45,7 +45,8 @@ var webRootSkipPaths = map[string]bool{
 	"/usr/share/fonts":  true,
 }
 
-// scanWebRoots looks for WordPress core anywhere under the machine's web roots.
+// scanWebRoots looks for WordPress core and self-contained .NET apps anywhere
+// under the machine's web roots
 // Findings are marked as host detections, because they describe the machine
 // rather than the directory that was scanned, so they are listed but left
 // unticked until the user says otherwise.
@@ -73,8 +74,11 @@ func searchWebRoot(result *Result, root string) {
 		}
 
 		if !d.IsDir() {
-			if isWordPressVersionFile(path, d.Name()) {
+			switch {
+			case isWordPressVersionFile(path, d.Name()):
 				addWebRootWordPress(result, root, path)
+			case isRuntimeConfig(d.Name()):
+				detectSelfContainedApp(result, path, SourceHostPrefix+path)
 			}
 			return nil
 		}
@@ -83,7 +87,7 @@ func searchWebRoot(result *Result, root string) {
 			return nil
 		}
 
-		if webRootSkipPaths[path] || skipDirs[d.Name()] || strings.HasPrefix(d.Name(), ".") ||
+		if webRootSkipPaths[path] || skipsWebRootDir(d.Name()) || strings.HasPrefix(d.Name(), ".") ||
 			isWordPressUploads(path) || isVendorDir(path) {
 			return filepath.SkipDir
 		}
@@ -123,4 +127,12 @@ func addWebRootWordPress(result *Result, root, versionFile string) {
 		Category: "Framework",
 		Source:   SourceHostPrefix + versionFile,
 	})
+}
+
+// Deployments land in folders a repository walk skips as build output, such as
+// the publish folder dotnet publish writes, so those are searched here
+var webRootDeployDirs = map[string]bool{"bin": true, "publish": true, "dist": true, "build": true}
+
+func skipsWebRootDir(name string) bool {
+	return skipDirs[name] && !webRootDeployDirs[name]
 }

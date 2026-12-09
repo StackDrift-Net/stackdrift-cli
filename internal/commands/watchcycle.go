@@ -195,6 +195,7 @@ func applyCycleTechnologies(
 
 	// Worked out before anything is written, while every tracked row is still
 	// present, because the moves are identified by comparing the two sides.
+	rememberBundledRows(cfg, merged.Technologies)
 	moves := movedVersions(merged.Technologies, unresolved, cfg)
 	chosen := cycleSelection(merged, moves, cfg)
 
@@ -292,9 +293,7 @@ func movedVersions(
 		if row.ID == 0 || row.Version == "" || row.Version == detected[seen].Version {
 			continue
 		}
-		// A distribution's PHP on the host only replaces a row it put there,
-		// another row may describe a container or a copy added by hand
-		if detected[seen].DistroPackaged && !detect.IsDistroPackagedPhpBuild(row.Kernel) {
+		if separateInstalls(detected[seen], row) {
 			continue
 		}
 
@@ -388,6 +387,17 @@ func countTracked(cfg *config.ProjectConfig, name string) int {
 		}
 	}
 	return count
+}
+
+// separateInstalls says the detection and the tracked row may describe two
+// different installs, so one replacing the other would delete a real row.
+// A distribution's PHP only replaces a row it put there, and a runtime an app
+// carries says nothing about another row, nor another row about it
+func separateInstalls(found detect.Technology, row config.TrackedTechnology) bool {
+	if found.DistroPackaged && !detect.IsDistroPackagedPhpBuild(row.Kernel) {
+		return true
+	}
+	return found.Bundled || row.Bundled
 }
 
 // markUncertain leaves alone a technology the scan found but could not report

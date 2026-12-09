@@ -10,6 +10,8 @@ type Technology struct {
 	Source   string
 	// The distribution packaged it, so Kernel is the package's build
 	DistroPackaged bool
+	// A runtime one self-contained app carries for itself
+	Bundled bool
 }
 
 const (
@@ -82,7 +84,7 @@ func Scan(root string) (*Result, error) {
 // root. Two rows sharing a name and version also share a tracking key, so
 // unticking one of them would delete the technology the other still represents.
 func Dedupe(result *Result) {
-	result.Technologies = dedupeTechnologies(result.Technologies)
+	result.Technologies = dedupeTechnologies(alignMachineRuntimes(result.Technologies))
 }
 
 // ScanWithProgress reads the OS and kernel first because that part is instant,
@@ -115,10 +117,14 @@ func ScanWithProgress(root string, onHostDone func()) (*Result, error) {
 	technologies = append(technologies, host.Technologies...)
 
 	result := &Result{
-		Technologies: dedupeTechnologies(technologies),
+		Technologies: dedupeTechnologies(alignMachineRuntimes(technologies)),
 		Manifests:    tree.Manifests,
-		Notes:        host.Notes,
-		Uncertain:    host.Uncertain,
+	}
+	for _, part := range []*Result{tree, web, host} {
+		result.Notes = append(result.Notes, part.Notes...)
+		for _, name := range part.Uncertain {
+			markResultUncertain(result, name)
+		}
 	}
 
 	return result, nil
@@ -151,5 +157,8 @@ func dedupeTechnologies(techs []Technology) []Technology {
 // nothing about the build inside it, and a floating tag must stay a line. The
 // running kernel is the exception, since a container runs on the host's
 func takesBuildFrom(kept, other Technology) bool {
-	return kept.Source != "Dockerfile" || !IsHostSource(other.Source) || other.Source == SourceOsRelease
+	if kept.Source != "Dockerfile" {
+		return true
+	}
+	return other.Source == SourceOsRelease || (!IsHostSource(other.Source) && !other.Bundled)
 }

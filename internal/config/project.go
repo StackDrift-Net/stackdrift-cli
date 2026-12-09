@@ -18,6 +18,8 @@ type TrackedTechnology struct {
 	Kernel   string `json:"kernel,omitempty"`
 	Category string `json:"category"`
 	ID       int    `json:"id,omitempty"`
+	// Seen as the runtime one self-contained app carries, which the server does not record
+	Bundled bool `json:"bundled,omitempty"`
 }
 
 type TrackedDependencyGroup struct {

@@ -262,6 +262,98 @@ func TestMovedVersions_PackagedDetectionAgainstAPackagedRow_IsAMove(t *testing.T
 	}
 }
 
+// A runtime bundled in one app says nothing about a row added for another
+// app, a container or by hand, so it must never replace one
+func TestMovedVersions_BundledRuntimeDetection_IsNotAMove(t *testing.T) {
+	cfg := trackedCfg(config.TrackedTechnology{ID: 41, Name: ".NET Core Runtime", Version: "8.0", Kernel: "8.0.11"})
+	detected := []detect.Technology{{Name: ".NET Core Runtime", Version: "9.0", Kernel: "9.0.8", Bundled: true}}
+
+	if got := moves(detected, cfg); len(got) != 0 {
+		t.Fatalf("expected the tracked row left alone, got %+v", got)
+	}
+}
+
+// A redeploy can take the app's files away for a moment, and a shared install
+// on another line must not be read as the app having moved there
+func TestMovedVersions_RowThatCameFromAnApp_IsNeverMovedAway(t *testing.T) {
+	cfg := trackedCfg(config.TrackedTechnology{ID: 42, Name: ".NET Core Runtime", Version: "9.0", Kernel: "9.0.8", Bundled: true})
+	detected := []detect.Technology{{Name: ".NET Core Runtime", Version: "8.0", Kernel: "8.0.11"}}
+
+	if got := moves(detected, cfg); len(got) != 0 {
+		t.Fatalf("expected the app's row kept, got %+v", got)
+	}
+}
+
+func TestMovedVersions_SharedInstallRow_StillMoves(t *testing.T) {
+	cfg := trackedCfg(config.TrackedTechnology{ID: 43, Name: ".NET Core Runtime", Version: "8.0", Kernel: "8.0.11"})
+	detected := []detect.Technology{{Name: ".NET Core Runtime", Version: "9.0", Kernel: "9.0.23"}}
+
+	if got := moves(detected, cfg); len(got) != 1 {
+		t.Fatalf("expected the shared install's move, got %+v", got)
+	}
+}
+
+func TestApplyCycleTechnologies_AppSeen_RemembersItsTrackedRow(t *testing.T) {
+	client, _ := recorder(t)
+	cfg := scanned(t, config.TrackedTechnology{ID: 42, Name: ".NET Core Runtime", Version: "42.0", Kernel: "42.0.3"})
+	merged := &detect.Result{Technologies: []detect.Technology{{Name: ".NET Core Runtime", Version: "42.0", Kernel: "42.0.3", Bundled: true}}}
+
+	if _, err := applyCycleTechnologies(client, 5, merged, noUnresolved(), true, cfg); err != nil {
+		t.Fatal(err)
+	}
+
+	if !cfg.Technologies[0].Bundled {
+		t.Fatalf("expected the sweep to remember the app's row, got %+v", cfg.Technologies)
+	}
+}
+
+func TestRememberBundledRows_DetectionOfAnApp_MarksTheTrackedRow(t *testing.T) {
+	cfg := trackedCfg(
+		config.TrackedTechnology{ID: 42, Name: ".NET Core Runtime", Version: "9.0"},
+		config.TrackedTechnology{ID: 43, Name: ".NET Core Runtime", Version: "8.0"},
+	)
+	detected := []detect.Technology{
+		{Name: ".NET Core Runtime", Version: "9.0", Kernel: "9.0.8", Bundled: true},
+		{Name: ".NET Core Runtime", Version: "8.0", Kernel: "8.0.11"},
+	}
+
+	rememberBundledRows(cfg, detected)
+
+	if !cfg.Technologies[0].Bundled || cfg.Technologies[1].Bundled {
+		t.Fatalf("expected only the app's row marked, got %+v", cfg.Technologies)
+	}
+}
+
+// reconcile rebuilds the list from the server every sweep, which knows nothing of the mark
+func TestTrackedFromServer_RowMarkedBefore_KeepsTheMark(t *testing.T) {
+	previous := []config.TrackedTechnology{{ID: 42, Name: ".NET Core Runtime", Version: "9.0", Bundled: true}}
+	server := []api.Technology{{ID: 42, Name: ".NET Core Runtime", Version: "9.0", Kernel: "9.0.8"}}
+
+	got := trackedFromServer(server, previous)
+
+	if len(got) != 1 || !got[0].Bundled {
+		t.Fatalf("expected the mark carried over, got %+v", got)
+	}
+}
+
+// A row added moments ago has no server id recorded yet
+func TestTrackedFromServer_RowMarkedBeforeItHadAnId_KeepsTheMark(t *testing.T) {
+	previous := []config.TrackedTechnology{{Name: ".NET Core Runtime", Version: "9.0", Bundled: true}}
+	server := []api.Technology{{ID: 42, Name: ".NET Core Runtime", Version: "9.0"}}
+
+	if got := trackedFromServer(server, previous); !got[0].Bundled {
+		t.Fatalf("expected the mark carried over by name and version, got %+v", got)
+	}
+}
+
+func TestTrackedFromServer_RowNeverMarked_StaysUnmarked(t *testing.T) {
+	server := []api.Technology{{ID: 42, Name: ".NET Core Runtime", Version: "9.0"}}
+
+	if got := trackedFromServer(server, nil); got[0].Bundled {
+		t.Fatalf("expected no mark, got %+v", got)
+	}
+}
+
 func TestMarkUncertain_NameLeftOutOfTheScan_IsLeftAlone(t *testing.T) {
 	unresolved := map[string]bool{}
 

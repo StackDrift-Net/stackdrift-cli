@@ -1,8 +1,11 @@
 package commands
 
 import (
+	"strconv"
+
 	"github.com/StackDrift-Net/stackdrift-cli/internal/api"
 	"github.com/StackDrift-Net/stackdrift-cli/internal/config"
+	"github.com/StackDrift-Net/stackdrift-cli/internal/detect"
 )
 
 // reconcileTracked replaces the locally recorded state with what the project
@@ -10,7 +13,7 @@ import (
 // server no longer has lets them be added back; keeping entries it does have
 // stops them being added a second time.
 func reconcileTracked(client *api.Client, project *api.Project, cfg *config.ProjectConfig) (*api.DependencySummary, error) {
-	cfg.Technologies = trackedFromServer(project.Technologies)
+	cfg.Technologies = trackedFromServer(project.Technologies, cfg.Technologies)
 
 	deps, err := client.GetDependencies(project.ID)
 	if err != nil {
@@ -20,9 +23,19 @@ func reconcileTracked(client *api.Client, project *api.Project, cfg *config.Proj
 	return deps, nil
 }
 
-// trackedFromServer rebuilds the technology list outright, since the server
-// carries every field the link records and its versions are authoritative.
-func trackedFromServer(technologies []api.Technology) []config.TrackedTechnology {
+// trackedFromServer rebuilds the technology list outright, since the server's
+// versions are authoritative. The bundled mark is the one thing only the link
+// knows, so it carries over by id, or by name and version for a row that had
+// no id yet.
+func trackedFromServer(technologies []api.Technology, previous []config.TrackedTechnology) []config.TrackedTechnology {
+	bundled := map[string]bool{}
+	for _, t := range previous {
+		if t.Bundled {
+			bundled[strconv.Itoa(t.ID)] = t.ID != 0
+			bundled[techKey(t.Name, t.Version)] = true
+		}
+	}
+
 	tracked := make([]config.TrackedTechnology, 0, len(technologies))
 	for _, t := range technologies {
 		tracked = append(tracked, config.TrackedTechnology{
@@ -31,9 +44,27 @@ func trackedFromServer(technologies []api.Technology) []config.TrackedTechnology
 			Version:  t.Version,
 			Kernel:   t.Kernel,
 			Category: t.Category,
+			Bundled:  bundled[strconv.Itoa(t.ID)] || bundled[techKey(t.Name, t.Version)],
 		})
 	}
 	return tracked
+}
+
+// rememberBundledRows marks a tracked row the moment a self-contained app is
+// seen carrying its line, so a later sweep that finds the app missing, as in
+// the middle of a redeploy, never reads that as the runtime having moved
+func rememberBundledRows(cfg *config.ProjectConfig, detected []detect.Technology) {
+	apps := map[string]bool{}
+	for _, t := range detected {
+		if t.Bundled {
+			apps[techKey(t.Name, t.Version)] = true
+		}
+	}
+	for i, t := range cfg.Technologies {
+		if apps[techKey(t.Name, t.Version)] {
+			cfg.Technologies[i].Bundled = true
+		}
+	}
 }
 
 // mergeGroups keeps the local entry for a group the server still has, because

@@ -320,6 +320,7 @@ Technologies:
 - .NET Full Framework and .NET Core SDK, from `.csproj` target frameworks
 - The exact .NET Core SDK a repository pins, from `global.json`
 - Every .NET Core SDK and runtime installed on the machine
+- The .NET runtime a self-contained app carries, from its `.runtimeconfig.json`
 - .NET Core SDK and .NET Core Runtime, from a Dockerfile base image
 - Laravel, from `composer.json`
 - WordPress, from `wp-includes/version.php`
@@ -341,6 +342,28 @@ separately, because an application rolls forward onto the newest patch installed
 and that is the one it runs. Installs are found through `DOTNET_ROOT`,
 `/etc/dotnet/install_location`, whichever `dotnet` is on the path, and the
 standard locations for each platform.
+
+An app published self-contained carries its own copy of the runtime and runs on
+no install root, so it is found by its `.runtimeconfig.json` instead: one that
+lists `Microsoft.NETCore.App` under `includedFrameworks`, with the native runtime
+(`libcoreclr.so`, `libcoreclr.dylib` or `coreclr.dll`) beside it. Its runtime
+only changes when the app is published again. Apps are found in the scanned
+directory, where they count as the project, and on Linux under `/srv`, `/var`,
+`/usr` and `/opt`, where they are listed unticked, so a store deployed to
+`/var/www` is found from a scan run anywhere. Under those folders a deployment
+in `publish`, `bin`, `dist` or `build` is searched too; in the scanned directory
+those are build output and skipped. Old releases kept under `releases/` beside a
+`current` link pointing elsewhere are skipped. When a runtime line is installed
+more than once on the machine, whether shared or carried by apps, the oldest
+build is listed and the hint names that copy, because no copy rolls forward onto
+another. A runtime config that cannot be read beside a native runtime is left
+out, and the scan says so. A single-file publish keeps its runtime config inside
+the executable and is not detected.
+
+The background service never moves a tracked runtime onto one an app carries,
+and never moves away from a tracked runtime it has seen an app carry, since a
+redeploy can take an app's files away for a moment. An app republished on a new
+release line is offered at the next scan instead.
 
 PHP is found the same way, one entry per line with its exact build, in the
 system and `/usr/local` bin directories, Homebrew, Linuxbrew and MacPorts,

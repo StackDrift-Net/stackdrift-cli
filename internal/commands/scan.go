@@ -108,6 +108,7 @@ func scan(client *api.Client, dir string, assumeYes bool) error {
 	if err := applyKernels(client, result.Technologies, chosenTechs, cfg, saveConfig); err != nil {
 		return err
 	}
+	rememberBundledRows(cfg, result.Technologies)
 	if err := applyManifests(client, project.ID, dir, primaries, result.Manifests, chosenManifests, cfg, saveConfig); err != nil {
 		return err
 	}
