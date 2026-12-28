@@ -34,6 +34,7 @@ func scanHost(result *Result) {
 			Category: "OperatingSystem",
 			Source:   SourceHost,
 		})
+		scanIisHost(result)
 	}
 
 	// Runs on every platform, and after the operating system so the list reads
