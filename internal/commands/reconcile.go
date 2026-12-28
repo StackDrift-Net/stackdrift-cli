@@ -69,15 +69,24 @@ func rememberBundledRows(cfg *config.ProjectConfig, detected []detect.Technology
 
 // mergeGroups keeps the local entry for a group the server still has, because
 // only the local one remembers which files were uploaded, and adds a bare
-// entry for a group created elsewhere.
+// entry for a group created elsewhere. Each name is listed once however many
+// copies either side holds, because two entries split the name from its digest.
 func mergeGroups(server []api.DependencyGroupInfo, local []config.TrackedDependencyGroup) []config.TrackedDependencyGroup {
 	known := make(map[string]config.TrackedDependencyGroup, len(local))
 	for _, group := range local {
-		known[group.Name] = group
+		if _, ok := known[group.Name]; !ok {
+			known[group.Name] = group
+		}
 	}
 
 	merged := make([]config.TrackedDependencyGroup, 0, len(server))
+	listed := map[string]bool{}
 	for _, group := range server {
+		if listed[group.Name] {
+			continue
+		}
+		listed[group.Name] = true
+
 		if existing, ok := known[group.Name]; ok {
 			merged = append(merged, existing)
 			continue

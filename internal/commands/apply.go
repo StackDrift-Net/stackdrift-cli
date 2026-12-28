@@ -207,6 +207,7 @@ func applyManifests(client *api.Client, projectID int, dir string, primaries, al
 			Name:      groupName,
 			Ecosystem: primary.Ecosystem,
 			Manifests: names,
+			Digest:    manifestDigest(bundle),
 		})
 		tracked[groupName] = true
 		if err := save(); err != nil {
